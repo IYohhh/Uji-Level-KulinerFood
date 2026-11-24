@@ -1,0 +1,29 @@
+
+# Backend
+KulinerHub-Express/node_modules/
+KulinerHub-Express/.env
+KulinerHub-Express/.env.*
+!KulinerHub-Express/.env.example
+KulinerHub-Express/certs/
+KulinerHub-Express/uploads/*
+!KulinerHub-Express/uploads/products/
+!KulinerHub-Express/uploads/stores/
+KulinerHub-Express/uploads/products/*
+KulinerHub-Express/uploads/stores/*
+!KulinerHub-Express/uploads/products/.gitkeep
+!KulinerHub-Express/uploads/stores/.gitkeep
+
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+
+# IDE
+.vscode/
+.idea/
+
+# OSs
+.DS_Store
+Thumbs.db
