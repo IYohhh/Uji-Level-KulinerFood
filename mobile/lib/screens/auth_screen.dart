@@ -60,9 +60,8 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -112,7 +111,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                           const SizedBox(height: 14),
                           const Text(
-                            'KulinerHub',
+                            'KulinerFood',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 26,
@@ -157,7 +156,8 @@ class _AuthScreenState extends State<AuthScreen> {
                           labelText: 'Nama lengkap',
                           prefixIcon: Icon(Icons.person_outline),
                         ),
-                        validator: (value) => value == null || value.trim().isEmpty
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
                             ? 'Nama wajib diisi.'
                             : null,
                       ),
@@ -174,7 +174,9 @@ class _AuthScreenState extends State<AuthScreen> {
                         if (value == null || value.trim().isEmpty) {
                           return 'Email wajib diisi.';
                         }
-                        if (!value.contains('@')) return 'Format email belum valid.';
+                        if (!value.contains('@')) {
+                          return 'Format email belum valid.';
+                        }
                         return null;
                       },
                     ),
@@ -264,8 +266,9 @@ class _AuthScreenState extends State<AuthScreen> {
                             )
                           : Text(
                               _isRegister ? 'DAFTAR' : 'MASUK',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                     ),
                     const SizedBox(height: 14),
@@ -273,9 +276,9 @@ class _AuthScreenState extends State<AuthScreen> {
                       onPressed: _loading
                           ? null
                           : () => setState(() {
-                                _isRegister = !_isRegister;
-                                _formKey.currentState?.reset();
-                              }),
+                              _isRegister = !_isRegister;
+                              _formKey.currentState?.reset();
+                            }),
                       child: Text(
                         _isRegister
                             ? 'Sudah punya akun? Masuk'

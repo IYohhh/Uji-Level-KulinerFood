@@ -23,6 +23,41 @@ const _menuCatalog = <String, List<String>>{
   'Snack': ['Chuba', 'Taro', 'Sari Gandum', 'Beng Beng'],
 };
 
+const _dessertMenuDefaults = <String, (double?, int)>{
+  'Es Krim': (5000, 15),
+  'Kue': (3000, 10),
+  'Buah-buahan': (5000, 15),
+};
+
+const _beverageMenuDefaults = <String, (double?, int)>{
+  'Es Teh': (7000, 20),
+  'Teh Manis': (4000, 10),
+  'Teh Tawar': (4000, 10),
+  'Es Jeruk Peras': (7000, 15),
+  'Teh Hangat': (3000, 10),
+};
+
+const _foodMenuDefaults = <String, (double?, int)>{
+  'Nasi Goreng': (12000, 20),
+  'Mi Goreng': (8000, 20),
+  'Soto': (10000, 15),
+  'Ayam Goreng': (8000, 15),
+  'Ayam Bakar': (15000, 18),
+};
+
+const _snackMenuDefaults = <String, (double?, int)>{
+  'Chuba': (2500, 20),
+  'Taro': (2000, 20),
+  'Sari Gandum': (5000, 20),
+  'Beng Beng': (2000, 20),
+};
+
+const _sellerCatalogMenuDefaults = <String, Map<String, (double?, int)>>{
+  'Dessert': _dessertMenuDefaults,
+  'Minuman': _beverageMenuDefaults,
+  'Snack': _snackMenuDefaults,
+};
+
 String _canonicalCategory(String name) {
   switch (name.trim().toLowerCase()) {
     case 'desert':
@@ -41,6 +76,16 @@ String _canonicalCategory(String name) {
     default:
       return name.trim();
   }
+}
+
+(double?, int)? _menuDefaults(String category, String name) {
+  return switch (_canonicalCategory(category)) {
+    'Dessert' => _dessertMenuDefaults[name],
+    'Minuman' => _beverageMenuDefaults[name],
+    'Makanan' => _foodMenuDefaults[name],
+    'Snack' => _snackMenuDefaults[name],
+    _ => null,
+  };
 }
 
 String _menuEmoji(String name) {
@@ -153,10 +198,13 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int _tab = 0;
+  int _totalStock = 216;
+  bool _hasLoadedProducts = false;
+  bool _registeringCatalogMenus = false;
+  bool _hasRegisteredCatalogMenus = false;
   bool _loading = true;
   bool _ordersLoading = false;
   int? _updatingOrderId;
-  bool _syncingDessertMenus = false;
   String? _error;
   List<Product> _products = [];
   List<MenuCategory> _categories = [];
@@ -188,17 +236,91 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (_isSeller) store = await ApiClient.instance.getMyStore();
       final products = await ApiClient.instance.getProducts();
       final storeId = store is Map ? _asInt(store['id']) : null;
+      final allProducts = products
+          .whereType<Map>()
+          .map((item) => Product.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+      var loadedProducts = _isSeller
+          ? allProducts.where((product) => product.storeId == storeId).toList()
+          : allProducts;
+      final catalogRegistrationFailures = <String>[];
+      if (_isSeller &&
+          storeId != null &&
+          !_registeringCatalogMenus &&
+          !_hasRegisteredCatalogMenus) {
+        final availableCategories = categories
+            .whereType<Map>()
+            .map(
+              (item) => MenuCategory.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .toList();
+        _registeringCatalogMenus = true;
+        var createdCatalogMenu = false;
+        try {
+          for (final categoryEntry in _sellerCatalogMenuDefaults.entries) {
+            final category = availableCategories
+                .where(
+                  (item) => _canonicalCategory(item.name) == categoryEntry.key,
+                )
+                .firstOrNull;
+            if (category == null) {
+              catalogRegistrationFailures.add(
+                'Kategori ${categoryEntry.key} belum tersedia',
+              );
+              continue;
+            }
+
+            for (final entry in categoryEntry.value.entries) {
+              final normalizedName = _normalizeMenuName(entry.key);
+              final alreadyRegistered = loadedProducts.any((product) {
+                final productName = _normalizeMenuName(product.name);
+                return productName == normalizedName ||
+                    productName.startsWith('$normalizedName ');
+              });
+              if (alreadyRegistered) continue;
+
+              final (price, stock) = entry.value;
+              try {
+                await ApiClient.instance.createProduct(
+                  fields: {
+                    'category_id': category.id.toString(),
+                    'nama_produk': entry.key,
+                    'deskripsi': '',
+                    'harga': price!.toStringAsFixed(0),
+                    'stok': stock.toString(),
+                  },
+                );
+                createdCatalogMenu = true;
+              } on ApiException catch (error) {
+                catalogRegistrationFailures.add(
+                  '${entry.key}: ${error.message}',
+                );
+              }
+            }
+          }
+        } finally {
+          _registeringCatalogMenus = false;
+        }
+
+        _hasRegisteredCatalogMenus = catalogRegistrationFailures.isEmpty;
+        if (createdCatalogMenu) {
+          final refreshedProducts = await ApiClient.instance.getProducts();
+          final refreshedAllProducts = refreshedProducts
+              .whereType<Map>()
+              .map((item) => Product.fromJson(Map<String, dynamic>.from(item)))
+              .toList();
+          loadedProducts = refreshedAllProducts
+              .where((product) => product.storeId == storeId)
+              .toList();
+        }
+      }
       if (!mounted) return;
       setState(() {
-        final allProducts = products
-            .whereType<Map>()
-            .map((item) => Product.fromJson(Map<String, dynamic>.from(item)))
-            .toList();
-        _products = _isSeller
-            ? allProducts
-                  .where((product) => product.storeId == storeId)
-                  .toList()
-            : allProducts;
+        if (_hasLoadedProducts) {
+          _totalStock += _stockCount(_products) - _stockCount(loadedProducts);
+        }
+        _products = loadedProducts;
+        _hasLoadedProducts = true;
         _categories = categories
             .whereType<Map>()
             .map(
@@ -208,6 +330,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _store = store is Map ? Map<String, dynamic>.from(store) : null;
         _loading = false;
       });
+      if (catalogRegistrationFailures.isNotEmpty && mounted) {
+        _showMessage(
+          'Sebagian menu belum terdaftar: ${catalogRegistrationFailures.join(' · ')}',
+        );
+      }
     } on ApiException catch (error) {
       if (mounted) {
         setState(() {
@@ -281,6 +408,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return matchesQuery && matchesCategory;
     }).toList();
   }
+
+  int _stockCount(List<Product> products) =>
+      products.fold(0, (total, product) => total + product.stock);
 
   void _selectTab(int index) {
     setState(() {
@@ -387,87 +517,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  Future<void> _syncDessertMenus() async {
-    if (!_isSeller || _syncingDessertMenus) return;
-    final dessertCategory = _categories.cast<MenuCategory?>().firstWhere(
-      (category) =>
-          category != null && _canonicalCategory(category.name) == 'Dessert',
-      orElse: () => null,
-    );
-    if (dessertCategory == null) {
-      _showMessage('Kategori Dessert belum tersedia di API.');
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Siapkan menu dessert?'),
-        content: const Text(
-          'Es Krim Rp 5.000, Kue Rp 2.000, dan Buah-buahan Rp 15.000 '
-          'akan dibuat atau diperbarui dengan stok 10. Perubahan disimpan '
-          'ke data toko dan stok produk yang sudah ada akan diatur menjadi 10.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Lanjutkan'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    if (!await _ensureStore() || !mounted) return;
-
-    setState(() => _syncingDessertMenus = true);
-    const dessertMenus = <(String, double)>[
-      ('Es Krim', 5000),
-      ('Kue', 2000),
-      ('Buah-buahan', 15000),
-    ];
-    var succeeded = 0;
-    final failures = <String>[];
-    try {
-      for (final (name, price) in dessertMenus) {
-        final existing = _findCatalogProduct(name);
-        final fields = <String, String>{
-          'category_id': (existing?.categoryId ?? dessertCategory.id)
-              .toString(),
-          'nama_produk': existing?.name ?? name,
-          'deskripsi': existing?.description ?? '',
-          'harga': price.toStringAsFixed(0),
-          'stok': '10',
-        };
-        try {
-          if (existing == null) {
-            await ApiClient.instance.createProduct(fields: fields);
-          } else {
-            await ApiClient.instance.updateProduct(
-              id: existing.id,
-              fields: fields,
-            );
-          }
-          succeeded++;
-        } on ApiException catch (error) {
-          failures.add('$name: ${error.message}');
-        }
-      }
-
-      await _loadDashboard();
-      if (!mounted) return;
-      final message = failures.isEmpty
-          ? '$succeeded menu dessert berhasil disimpan ke toko.'
-          : '$succeeded menu berhasil disimpan. Gagal: ${failures.join(' · ')}';
-      _showMessage(message);
-    } finally {
-      if (mounted) setState(() => _syncingDessertMenus = false);
-    }
-  }
-
   Future<void> _openProduct(Product product) async {
     final action = await Navigator.push<_ProductDetailAction>(
       context,
@@ -505,21 +554,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
       .replaceAll('es krim', 'eskrim')
       .replaceFirst(RegExp(r'^mi goreng'), 'mie goreng');
 
-  Product? _findCatalogProduct(String name, {bool allowVariant = false}) {
+  Product? _findCatalogProduct(
+    String name, {
+    bool allowVariant = false,
+    String? category,
+  }) {
     final normalizedName = _normalizeMenuName(name);
-    for (final product in _products) {
-      if (_normalizeMenuName(product.name) == normalizedName) return product;
-    }
-    if (allowVariant) {
-      final matches = _products
-          .where(
-            (product) =>
-                _normalizeMenuName(product.name).startsWith('$normalizedName '),
-          )
-          .toList();
-      if (matches.length == 1) return matches.single;
-    }
-    return null;
+    final normalizedCategory = category == null
+        ? null
+        : _canonicalCategory(category);
+    final matches = _products.where((product) {
+      final productName = _normalizeMenuName(product.name);
+      return productName == normalizedName ||
+          (allowVariant &&
+              (productName.startsWith('$normalizedName ') ||
+                  normalizedName.startsWith('$productName ')));
+    }).toList();
+    matches.sort((first, second) {
+      final firstName = _normalizeMenuName(first.name);
+      final secondName = _normalizeMenuName(second.name);
+      final firstExact = firstName == normalizedName;
+      final secondExact = secondName == normalizedName;
+      if (firstExact != secondExact) return firstExact ? -1 : 1;
+      final firstCategoryMatches =
+          normalizedCategory == null ||
+          _canonicalCategory(first.categoryName) == normalizedCategory;
+      final secondCategoryMatches =
+          normalizedCategory == null ||
+          _canonicalCategory(second.categoryName) == normalizedCategory;
+      if (firstCategoryMatches != secondCategoryMatches) {
+        return firstCategoryMatches ? -1 : 1;
+      }
+      final firstAvailable = first.stock > 0;
+      final secondAvailable = second.stock > 0;
+      if (firstAvailable != secondAvailable) return firstAvailable ? -1 : 1;
+      return 0;
+    });
+    return matches.firstOrNull;
   }
 
   Future<void> _openCatalogMenu(String name, String category) async {
@@ -728,7 +799,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: _statCard(
                   icon: Icons.inventory_2_outlined,
                   label: 'Total stok',
-                  value: '50',
+                  value: '$_totalStock',
                 ),
               ),
             ],
@@ -825,23 +896,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return (_categoryFilter == 'Semua' || entry.key == _categoryFilter) &&
           entry.value.any((item) => item.toLowerCase().contains(query));
     }).toList();
-    const hiddenStoreMenuNames = {
-      'kentang goreng',
-      'kopi susu',
-      'es teh jumbo',
-      'mie goreng',
-    };
-    final visibleProducts = _filteredProducts.where((product) {
-      final normalizedName = product.name.trim().toLowerCase().replaceAll(
-        RegExp(r'\s+'),
-        ' ',
-      );
-      final isNasiGorengSpecial =
-          normalizedName == 'nasi goreng special' ||
-          normalizedName == 'nasi goreng spesial';
-      return !hiddenStoreMenuNames.contains(normalizedName) &&
-          !isNasiGorengSpecial;
-    }).toList();
+    final visibleProducts = _filteredProducts.toList();
     final catalogMenuNames = _menuCatalog.values
         .expand((items) => items)
         .map(_normalizeMenuName)
@@ -904,25 +959,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
           ),
         ),
-        if (_isSeller)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-            child: OutlinedButton.icon(
-              onPressed: _syncingDessertMenus ? null : _syncDessertMenus,
-              icon: _syncingDessertMenus
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.icecream_outlined),
-              label: Text(
-                _syncingDessertMenus
-                    ? 'Menyimpan menu dessert...'
-                    : 'Atur harga & stok dessert',
-              ),
-            ),
-          ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _loadDashboard,
@@ -947,17 +983,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ...visibleCatalog.expand(
                   (entry) => entry.value
                       .where((item) => item.toLowerCase().contains(query))
-                      .map(
-                        (item) => _catalogMenuTile(
+                      .map((item) {
+                        final product = _findCatalogProduct(
+                          item,
+                          allowVariant: true,
+                          category: entry.key,
+                        );
+                        return _catalogMenuTile(
                           item,
                           entry.key,
-                          product: _findCatalogProduct(
-                            item,
-                            allowVariant: true,
-                          ),
-                          onTap: () => _openCatalogMenu(item, entry.key),
-                        ),
-                      ),
+                          product: product,
+                          onTap: product == null
+                              ? () => _openCatalogMenu(item, entry.key)
+                              : () => _openProduct(product),
+                        );
+                      }),
                 ),
                 if (visibleProducts.isNotEmpty) ...[
                   const Padding(
@@ -987,6 +1027,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     Product? product,
     required VoidCallback onTap,
   }) {
+    final menuDefaults = _menuDefaults(category, name);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
@@ -1013,25 +1054,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      product == null
-                          ? '$category · Harga/stok belum tersedia'
-                          : '$category · Stok ${product.stock}',
+                      product != null
+                          ? '$category · ${product.storeName ?? 'Toko'} · Stok ${product.stock}'
+                          : menuDefaults != null
+                          ? '$category · Stok ${menuDefaults.$2}'
+                          : '$category · Harga/stok belum tersedia',
                       style: const TextStyle(color: _muted, fontSize: 12),
                     ),
-                    if (product != null) ...[
+                    if (product != null || menuDefaults?.$1 != null) ...[
                       const SizedBox(height: 4),
                       Text(
-                        _rupiah(product.price),
+                        _rupiah(product?.price ?? menuDefaults!.$1!),
                         style: const TextStyle(
                           color: _orange,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
+                    ] else if (menuDefaults != null) ...[
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Harga belum tersedia',
+                        style: TextStyle(color: _muted, fontSize: 12),
+                      ),
                     ],
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: _muted),
+              if (!_isSeller)
+                TextButton.icon(
+                  onPressed: product != null
+                      ? () => _openProduct(product)
+                      : () => _showMessage(
+                          'Menu ini belum didaftarkan ke toko penjual, jadi belum bisa dipesan.',
+                        ),
+                  icon: Icon(
+                    product != null
+                        ? Icons.shopping_bag_outlined
+                        : Icons.info_outline,
+                    size: 18,
+                  ),
+                  label: Text(product != null ? 'Pesan' : 'Belum ada'),
+                )
+              else
+                const Icon(Icons.chevron_right, color: _muted),
             ],
           ),
         ),
@@ -1084,7 +1149,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: _muted),
+              if (!_isSeller)
+                TextButton.icon(
+                  onPressed: () => _openProduct(product),
+                  icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                  label: const Text('Pesan'),
+                )
+              else
+                const Icon(Icons.chevron_right, color: _muted),
             ],
           ),
         ),
@@ -1105,15 +1177,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _emptyState(
                   icon: Icons.receipt_long_outlined,
                   title: 'Belum ada pesanan',
-                  subtitle: 'Pesanan yang tercatat akan muncul di halaman ini.',
+                  subtitle: _isSeller
+                      ? 'Pesanan pembeli untuk menu di toko ini akan muncul di sini.'
+                      : 'Pesanan yang kamu buat akan muncul di halaman ini.',
                 ),
               ],
             )
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                const Text(
-                  'Pesanan',
+                Text(
+                  _isSeller ? 'Pesanan Masuk' : 'Pesanan',
                   style: TextStyle(
                     color: _ink,
                     fontSize: 22,
@@ -1126,21 +1200,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   final orderId = _asInt(order['id']);
                   final status = order['status']?.toString() ?? 'menunggu';
                   final buyerName = order['nama_pembeli']?.toString();
-                  final menuNames = order['daftar_menu']?.toString();
+                  final orderItems = order['items'] is List
+                      ? (order['items'] as List)
+                            .whereType<Map>()
+                            .map((item) => Map<String, dynamic>.from(item))
+                            .toList()
+                      : <Map<String, dynamic>>[];
+                  final firstItem = orderItems.firstOrNull;
+                  final menuNames = order['daftar_menu']?.toString() ?? '';
+                  final firstMenuName =
+                      firstItem?['nama_produk']?.toString() ??
+                      (menuNames.isEmpty
+                          ? null
+                          : menuNames
+                                .split(',')
+                                .first
+                                .trim()
+                                .replaceFirst(RegExp(r'\s+x\s+\d+$'), ''));
+                  final firstProduct = firstItem == null
+                      ? firstMenuName == null
+                            ? null
+                            : _findCatalogProduct(
+                                firstMenuName,
+                                allowVariant: true,
+                              )
+                      : _products.where((product) {
+                          return product.id == _asInt(firstItem['product_id']);
+                        }).firstOrNull;
+                  final menuSummary = orderItems.isNotEmpty
+                      ? orderItems
+                            .map(
+                              (item) =>
+                                  '${item['nama_produk'] ?? 'Menu'} × ${item['jumlah'] ?? 0}',
+                            )
+                            .join(', ')
+                      : menuNames;
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     child: Column(
                       children: [
                         ListTile(
-                          leading: const CircleAvatar(
-                            backgroundColor: Color(0xFFFFF0E3),
-                            child: Icon(Icons.receipt_long, color: _orange),
+                          leading: _ProductImage(
+                            path:
+                                firstProduct?.imagePath ??
+                                firstItem?['foto_produk']?.toString(),
+                            name: firstProduct?.name ?? firstMenuName,
+                            size: 52,
                           ),
                           title: Text('Pesanan #${order['id'] ?? '-'}'),
                           subtitle: Text(
                             '${_isSeller && buyerName != null ? '$buyerName · ' : ''}'
                             '$status · ${order['jumlah_item'] ?? 0} item'
-                            '${menuNames != null && menuNames.isNotEmpty ? '\nMenu: $menuNames' : ''}',
+                            '${menuSummary.isNotEmpty ? '\n$menuSummary' : ''}',
                             maxLines: 3,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1149,6 +1260,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             style: const TextStyle(
                               color: _orange,
                               fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (_isSeller && orderItems.isNotEmpty)
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Menu yang dipesan',
+                                style: TextStyle(
+                                  color: _muted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ...orderItems.map(
+                          (item) => Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${item['nama_produk'] ?? 'Menu'} × ${item['jumlah'] ?? 0}',
+                                    style: const TextStyle(
+                                      color: _ink,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  _rupiah(_asDouble(item['subtotal'])),
+                                  style: const TextStyle(
+                                    color: _muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -1172,8 +1323,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     : const Icon(Icons.check),
                                 label: Text(
                                   _updatingOrderId == orderId
-                                      ? 'Memproses...'
-                                      : 'Terima pesanan',
+                                      ? 'Mengonfirmasi...'
+                                      : 'Konfirmasi pesanan',
                                 ),
                               ),
                             ),
@@ -1235,6 +1386,7 @@ class CatalogMenuDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final menuDefaults = _menuDefaults(category, name);
     return Scaffold(
       appBar: AppBar(title: const Text('Detail menu')),
       body: ListView(
@@ -1268,18 +1420,74 @@ class CatalogMenuDetailScreen extends StatelessWidget {
               fontWeight: FontWeight.w900,
             ),
           ),
+          if (menuDefaults != null) ...[
+            const SizedBox(height: 5),
+            if (menuDefaults.$1 != null)
+              Text(
+                _rupiah(menuDefaults.$1!),
+                style: const TextStyle(
+                  color: _orange,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              )
+            else
+              const Text(
+                'Harga belum tersedia',
+                style: TextStyle(color: _muted, fontWeight: FontWeight.w700),
+              ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: _catalogDetailBox('STOK', '${menuDefaults.$2} porsi'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: _catalogDetailBox('KATEGORI', category)),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           const Text(
             'Deskripsi',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
           ),
           const SizedBox(height: 7),
-          const Text(
-            'Menu ini belum terdaftar sebagai produk toko, jadi belum bisa dipesan. '
-            'Penjual dapat menambahkannya melalui tombol + di halaman Menu, '
-            'lalu mengisi harga dan stok.',
+          Text(
+            menuDefaults != null
+                ? 'Informasi harga dan stok ini berasal dari katalog. Menu belum '
+                      'terdaftar sebagai produk toko, jadi belum bisa dipesan.'
+                : 'Menu ini belum terdaftar sebagai produk toko, jadi belum bisa dipesan. '
+                      'Penjual dapat menambahkannya melalui tombol + di halaman Menu, '
+                      'lalu mengisi harga dan stok.',
             style: TextStyle(color: _muted, height: 1.5),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _catalogDetailBox(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFF1E5DA)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: _orange,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -1385,6 +1593,13 @@ class ProductDetailScreen extends StatelessWidget {
               fontWeight: FontWeight.w900,
             ),
           ),
+          if (product.storeName?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Toko: ${product.storeName}',
+              style: const TextStyle(color: _muted, fontSize: 13),
+            ),
+          ],
           const SizedBox(height: 5),
           Text(
             _rupiah(product.price),
@@ -1653,17 +1868,45 @@ class _ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<_ProfilePage> {
   late final TextEditingController _apiController;
   bool _saving = false;
+  Map<String, dynamic>? _profile;
+  Map<String, dynamic>? _store;
 
   @override
   void initState() {
     super.initState();
     _apiController = TextEditingController(text: ApiClient.instance.baseUrl);
+    _loadProfileDetails();
   }
 
   @override
   void dispose() {
     _apiController.dispose();
     super.dispose();
+  }
+
+  String get _currentRole =>
+      (_profile?['role'] ?? widget.user['role'] ?? 'pembeli').toString();
+
+  Future<void> _loadProfileDetails() async {
+    try {
+      final profile = await ApiClient.instance.getProfile();
+      if (profile is Map<String, dynamic>) {
+        _profile = profile;
+      }
+
+      if (_currentRole == 'penjual') {
+        final store = await ApiClient.instance.getMyStore();
+        if (store is Map<String, dynamic>) {
+          _store = store;
+        }
+      }
+    } catch (_) {
+      // Gunakan data dari sesi login jika profil atau toko belum tersedia.
+    } finally {
+      if (mounted) {
+        setState(() {});
+      }
+    }
   }
 
   Future<void> _saveApiUrl() async {
@@ -1685,102 +1928,354 @@ class _ProfilePageState extends State<_ProfilePage> {
     }
   }
 
+  Future<void> _showApiDialog() async {
+    _apiController.text = ApiClient.instance.baseUrl;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Alamat API'),
+        content: TextField(
+          controller: _apiController,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(labelText: 'Alamat API'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: _saving
+                ? null
+                : () async {
+                    await _saveApiUrl();
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                  },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _profileDivider() {
+    return const Divider(
+      height: 1,
+      thickness: 1,
+      indent: 16,
+      endIndent: 16,
+      color: Color(0xFFF3ECE6),
+    );
+  }
+
+  Widget _profileInfoRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 19, color: const Color(0xFF7E8994)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(color: _ink, fontSize: 13),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(color: Color(0xFF6F747D), fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _profileActionRow(
+    IconData icon,
+    String title,
+    String subtitle, {
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 21, color: const Color(0xFF66717D)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Color(0xFF8A8F96),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 20, color: Color(0xFF8A8F96)),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final name = widget.user['nama']?.toString() ?? 'Pengguna';
-    final email = widget.user['email']?.toString() ?? '';
-    final role = widget.user['role']?.toString() ?? 'pembeli';
+    final loginName =
+        (widget.user['nama']?.toString().trim().isNotEmpty == true
+                ? widget.user['nama']
+                : _profile?['nama'])
+            ?.toString() ??
+        'Pengguna';
+    final loginEmail =
+        (widget.user['email']?.toString().trim().isNotEmpty == true
+                ? widget.user['email']
+                : _profile?['email'])
+            ?.toString() ??
+        '';
+    final role = _currentRole;
+    final name = role == 'penjual'
+        ? 'Seller'
+        : role == 'pembeli'
+        ? 'Buyer'
+        : loginName;
+    final email = loginEmail.isNotEmpty
+        ? loginEmail
+        : (_profile?['email'] ?? '').toString();
+    final roleLabel = role == 'penjual' ? 'Seller' : 'Buyer';
+    final address = (_store?['alamat'] ?? '3001 gw').toString();
+    final id = (_profile?['id'] ?? widget.user['id'] ?? '-').toString();
+    final createdAt = _profile?['created_at']?.toString();
+    final profileImage = role == 'penjual'
+        ? 'assets/profiles/seller.png'
+        : 'assets/profiles/buyer.png';
+
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.zero,
       children: [
-        const Text(
-          'Profil',
-          style: TextStyle(
-            color: _ink,
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 18),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  radius: 27,
-                  backgroundColor: Color(0xFFFFE9D7),
-                  child: Icon(Icons.person, color: _orange, size: 28),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: const TextStyle(
-                          color: _ink,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
-                      ),
-                      Text(email, style: const TextStyle(color: _muted)),
-                      const SizedBox(height: 5),
-                      Text(
-                        role == 'penjual' ? 'Akun penjual' : 'Akun pembeli',
-                        style: const TextStyle(
-                          color: _orange,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Text(
+            'Profil',
+            style: TextStyle(
+              color: _ink,
+              fontSize: 23,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ),
-        const SizedBox(height: 22),
-        const Text(
-          'Koneksi API',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Emulator Android memakai 10.0.2.2 untuk mengakses komputer host. '
-          'Untuk HP fisik, masukkan IP lokal komputer yang menjalankan backend.',
-          style: TextStyle(color: _muted, height: 1.45),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _apiController,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            labelText: 'Alamat API',
-            hintText: 'http://192.168.1.10:3000/api',
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFF1E5DC)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 82,
+                height: 82,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF161821),
+                  border: Border.all(color: const Color(0xFFFFD08A), width: 3),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x1FE64A0A),
+                      blurRadius: 14,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: ClipOval(
+                  child: Image.asset(
+                    profileImage,
+                    width: 76,
+                    height: 76,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                name,
+                style: const TextStyle(
+                  color: _ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                email,
+                style: const TextStyle(color: Color(0xFF777B83), fontSize: 14),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F3F8),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome_outlined,
+                      size: 16,
+                      color: Color(0xFF4772C6),
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        color: Color(0xFF4772C6),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 10),
-        OutlinedButton(
-          onPressed: _saving ? null : _saveApiUrl,
-          child: _saving
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Simpan alamat API'),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Text(
+            'Informasi akun',
+            style: TextStyle(
+              color: _ink,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
         ),
-        const SizedBox(height: 18),
-        FilledButton.tonalIcon(
-          onPressed: widget.onSignOut,
-          icon: const Icon(Icons.logout),
-          label: const Text('Keluar dari akun'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-            foregroundColor: Colors.red.shade700,
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFF1E5DC)),
+          ),
+          child: Column(
+            children: [
+              _profileInfoRow(Icons.person_outline, 'Nama lengkap', name),
+              _profileDivider(),
+              _profileInfoRow(Icons.mail_outline, 'Email', email),
+              _profileDivider(),
+              _profileInfoRow(Icons.storefront_outlined, 'Role', roleLabel),
+              _profileDivider(),
+              _profileInfoRow(Icons.tag, 'ID pengguna', '#$id'),
+              _profileDivider(),
+              _profileInfoRow(Icons.location_on_outlined, 'Alamat', address),
+              if (createdAt != null) ...[
+                _profileDivider(),
+                _profileInfoRow(
+                  Icons.calendar_month_outlined,
+                  'Terdaftar',
+                  createdAt,
+                ),
+              ],
+            ],
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 18, 16, 8),
+          child: Text(
+            'Aplikasi',
+            style: TextStyle(
+              color: _ink,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFF1E5DC)),
+          ),
+          child: Column(
+            children: [
+              _profileActionRow(
+                Icons.info_outline,
+                'Tentang KulinerFood',
+                'KulinerFood',
+                onTap: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text('Tentang KulinerFood'),
+                      content: const Text(
+                        'KulinerFood adalah aplikasi kuliner untuk menemukan '
+                        'dan membeli menu makanan dari berbagai penjual.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: const Text('Tutup'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              _profileDivider(),
+              _profileActionRow(
+                Icons.api_outlined,
+                'Alamat API',
+                ApiClient.instance.baseUrl,
+                onTap: _showApiDialog,
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: FilledButton.tonalIcon(
+            onPressed: widget.onSignOut,
+            icon: const Icon(Icons.logout),
+            label: const Text('Keluar dari akun'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+              backgroundColor: Colors.white,
+              foregroundColor: Colors.red.shade700,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: Color(0xFFF1E5DC)),
+              ),
+            ),
           ),
         ),
       ],

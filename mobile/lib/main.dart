@@ -33,7 +33,7 @@ class _KulinerHubAppState extends State<KulinerHubApp> {
   Widget build(BuildContext context) {
     const seed = Color(0xFFE64A0A);
     return MaterialApp(
-      title: 'KulinerHub',
+      title: 'KulinerFood',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -50,8 +50,10 @@ class _KulinerHubAppState extends State<KulinerHubApp> {
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: Colors.white,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 15,
+          ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: const BorderSide(color: Color(0xFFF0E6DC)),
