@@ -5,7 +5,7 @@ const { success, error } = require('../utils/response');
 const getProfile = async (req, res) => {
   try {
     const [users] = await db.query(
-      'SELECT id, nama, email, role, created_at FROM users WHERE id = ?',
+      'SELECT id, nama, email, role, alamat, created_at FROM users WHERE id = ?',
       [req.user.id]
     );
 
@@ -22,15 +22,15 @@ const getProfile = async (req, res) => {
 
 const updateProfile = async (req, res) => {
   try {
-    const { nama } = req.body;
+    const { nama, alamat } = req.body;
 
     if (!nama) {
       return error(res, 'Nama wajib diisi.', 400);
     }
 
     await db.query(
-      'UPDATE users SET nama = ? WHERE id = ?',
-      [nama, req.user.id]
+      'UPDATE users SET nama = ?, alamat = ? WHERE id = ?',
+      [nama, alamat || null, req.user.id]
     );
 
     return success(res, 'Profil berhasil diperbarui.');

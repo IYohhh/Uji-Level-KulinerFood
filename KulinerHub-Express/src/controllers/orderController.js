@@ -34,10 +34,14 @@ const createOrder = async (req, res) => {
   const connection = await db.getConnection();
 
   try {
-    const { items } = req.body;
+    const { items, metode_pembayaran = 'cash' } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
       return error(res, 'Daftar produk pesanan wajib diisi.', 400);
+    }
+
+    if (metode_pembayaran !== 'cash') {
+      return error(res, 'Metode pembayaran harus cash.', 400);
     }
 
     await connection.beginTransaction();
@@ -106,12 +110,21 @@ const createOrder = async (req, res) => {
       );
     }
 
+    await connection.query(
+      `INSERT INTO payments
+       (order_id, metode_pembayaran, jumlah_bayar, status_pembayaran)
+       VALUES (?, 'cash', ?, 'belum_bayar')`,
+      [orderResult.insertId, total]
+    );
+
     await connection.commit();
 
     return success(res, 'Pesanan berhasil dibuat.', {
       order_id: orderResult.insertId,
       total_harga: total,
-      status: 'menunggu'
+      status: 'menunggu',
+      metode_pembayaran: 'cash',
+      status_pembayaran: 'belum_bayar'
     }, 201);
   } catch (err) {
     await connection.rollback();
@@ -125,7 +138,8 @@ const createOrder = async (req, res) => {
 const getMyOrders = async (req, res) => {
   try {
     const [orders] = await db.query(
-      `SELECT o.*, 
+      `SELECT o.*, payment.metode_pembayaran,
+        payment.jumlah_bayar, payment.status_pembayaran,
         (SELECT COUNT(*) FROM order_details d
          WHERE d.order_id = o.id) AS jumlah_item,
         (SELECT GROUP_CONCAT(
@@ -136,6 +150,7 @@ const getMyOrders = async (req, res) => {
          JOIN products p ON p.id = d.product_id
          WHERE d.order_id = o.id) AS daftar_menu
        FROM orders o
+       LEFT JOIN payments payment ON payment.order_id = o.id
        WHERE o.user_id = ?
        ORDER BY o.id DESC`,
       [req.user.id]
@@ -153,6 +168,8 @@ const getSellerOrders = async (req, res) => {
   try {
     const [orders] = await db.query(
       `SELECT DISTINCT o.*, u.nama AS nama_pembeli,
+       payment.metode_pembayaran, payment.jumlah_bayar,
+       payment.status_pembayaran,
        (SELECT COUNT(*) FROM order_details item_count
         WHERE item_count.order_id = o.id) AS jumlah_item,
        (SELECT GROUP_CONCAT(
@@ -167,6 +184,7 @@ const getSellerOrders = async (req, res) => {
        JOIN order_details d ON o.id = d.order_id
        JOIN products p ON d.product_id = p.id
        JOIN stores s ON p.store_id = s.id
+       LEFT JOIN payments payment ON payment.order_id = o.id
        WHERE s.user_id = ?
        ORDER BY o.id DESC`,
       [req.user.id]
@@ -221,9 +239,46 @@ const updateOrderStatus = async (req, res) => {
   }
 };
 
+const updatePaymentStatus = async (req, res) => {
+  try {
+    const { status } = req.body;
+    const allowedStatus = ['belum_bayar', 'menunggu_konfirmasi', 'berhasil', 'gagal'];
+
+    if (!allowedStatus.includes(status)) {
+      return error(res, 'Status pembayaran tidak valid.', 400);
+    }
+
+    const [orders] = await db.query(
+      `SELECT DISTINCT o.id
+       FROM orders o
+       JOIN order_details d ON o.id = d.order_id
+       JOIN products p ON d.product_id = p.id
+       JOIN stores s ON p.store_id = s.id
+       JOIN payments payment ON payment.order_id = o.id
+       WHERE o.id = ? AND s.user_id = ?`,
+      [req.params.id, req.user.id]
+    );
+
+    if (orders.length === 0) {
+      return error(res, 'Pesanan tidak ditemukan.', 404);
+    }
+
+    await db.query(
+      'UPDATE payments SET status_pembayaran = ?, tanggal_pembayaran = CASE WHEN ? = ? THEN CURRENT_TIMESTAMP ELSE tanggal_pembayaran END WHERE order_id = ?',
+      [status, status, 'berhasil', req.params.id]
+    );
+
+    return success(res, 'Status pembayaran berhasil diperbarui.');
+  } catch (err) {
+    console.error(err);
+    return error(res, 'Gagal memperbarui status pembayaran.');
+  }
+};
+
 module.exports = {
   createOrder,
   getMyOrders,
   getSellerOrders,
-  updateOrderStatus
+  updateOrderStatus,
+  updatePaymentStatus
 };

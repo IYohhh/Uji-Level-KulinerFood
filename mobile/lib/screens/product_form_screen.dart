@@ -28,6 +28,37 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   bool get _editing => widget.product != null;
 
+  List<MenuCategory> get _orderedCategories {
+    final grouped = <String, List<MenuCategory>>{};
+    for (final category in widget.categories) {
+      final key = category.name.trim().toLowerCase();
+      grouped.putIfAbsent(key, () => []).add(category);
+    }
+
+    final preferredOrder = ['dessert', 'minuman', 'makanan', 'snack'];
+    final categories = grouped.values.map((duplicates) {
+      final selectedCategory = widget.product == null
+          ? null
+          : duplicates
+                .where((category) => category.id == widget.product!.categoryId)
+                .firstOrNull;
+      return selectedCategory ?? duplicates.first;
+    }).toList();
+
+    categories.sort((first, second) {
+      final firstName = first.name.trim().toLowerCase();
+      final secondName = second.name.trim().toLowerCase();
+      final firstOrder = preferredOrder.indexOf(firstName);
+      final secondOrder = preferredOrder.indexOf(secondName);
+      final firstRank = firstOrder < 0 ? preferredOrder.length : firstOrder;
+      final secondRank = secondOrder < 0 ? preferredOrder.length : secondOrder;
+      if (firstRank != secondRank) return firstRank.compareTo(secondRank);
+      return firstName.compareTo(secondName);
+    });
+
+    return categories;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -37,13 +68,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _price.text = product.price.toStringAsFixed(0);
       _stock.text = product.stock.toString();
       _description.text = product.description ?? '';
-      if (widget.categories.any(
+      if (_orderedCategories.any(
         (category) => category.id == product.categoryId,
       )) {
         _categoryId = product.categoryId;
       }
-    } else if (widget.categories.isNotEmpty) {
-      _categoryId = widget.categories.first.id;
+    } else if (_orderedCategories.isNotEmpty) {
+      _categoryId = _orderedCategories.first.id;
     }
   }
 
@@ -133,7 +164,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final categories = widget.categories;
+    final categories = _orderedCategories;
     return Scaffold(
       appBar: AppBar(title: Text(_editing ? 'Edit Menu' : 'Tambah Menu')),
       body: Form(
@@ -144,7 +175,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             TextFormField(
               controller: _name,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Nama menu *'),
+              decoration: const InputDecoration(labelText: 'Nama menu'),
               validator: (value) => value == null || value.trim().isEmpty
                   ? 'Nama menu wajib diisi.'
                   : null,
@@ -159,7 +190,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                       decimal: true,
                     ),
                     decoration: const InputDecoration(
-                      labelText: 'Harga (Rp) *',
+                      labelText: 'Harga (Rp)',
                       prefixText: 'Rp ',
                     ),
                     validator: (value) {
@@ -176,7 +207,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   child: TextFormField(
                     controller: _stock,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Stok *'),
+                    decoration: const InputDecoration(labelText: 'Stok'),
                     validator: (value) {
                       final stock = int.tryParse(value ?? '');
                       if (stock == null || stock < 0) {
@@ -191,7 +222,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
               initialValue: _categoryId,
-              decoration: const InputDecoration(labelText: 'Kategori *'),
+              decoration: const InputDecoration(labelText: 'Kategori'),
               items: categories
                   .map(
                     (category) => DropdownMenuItem(
@@ -238,13 +269,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             const Text(
               'Foto opsional · JPG, PNG, atau WEBP · Maksimal 2 MB',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF927F72), fontSize: 12),
+              style: TextStyle(color: Color(0xFF8B5E3C), fontSize: 12),
             ),
             const SizedBox(height: 22),
             FilledButton(
               onPressed: _saving ? null : _save,
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFE64A0A),
+                backgroundColor: const Color(0xFFE76F51),
                 minimumSize: const Size.fromHeight(52),
               ),
               child: _saving
@@ -316,12 +347,12 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     return const Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.add_photo_alternate_outlined, color: Color(0xFFE64A0A)),
+        Icon(Icons.add_photo_alternate_outlined, color: Color(0xFFE76F51)),
         SizedBox(height: 7),
         Text(
           'Pilih dari galeri / kamera',
           style: TextStyle(
-            color: Color(0xFFE64A0A),
+            color: Color(0xFFE76F51),
             fontWeight: FontWeight.w800,
           ),
         ),

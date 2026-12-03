@@ -32,8 +32,11 @@ di `GET http://localhost:3000/api/health`.
 - Endpoint profil pengguna dan pesanan tersedia di `/api/users` dan `/api/orders`
 
 Upload menu menggunakan field multipart `foto_produk`; format yang diterima
-adalah JPG, PNG, atau WEBP dengan ukuran maksimal 2 MB. Gambar tersimpan di
-`uploads/products` dan tersedia melalui `/uploads`.
+adalah JPG, PNG, atau WEBP dengan ukuran maksimal 2 MB. Saat berjalan lokal,
+gambar tersimpan di `uploads/products` dan tersedia melalui `/uploads`. Di
+Vercel, hubungkan Blob Store ke project dan pastikan environment variable
+`BLOB_READ_WRITE_TOKEN` tersedia agar gambar tersimpan permanen dan dapat
+ditampilkan menggunakan URL Blob.
 
 Registrasi publik hanya dapat membuat akun `penjual` atau `pembeli`. Akun admin
 harus disiapkan oleh pengelola database; client tidak menaikkan role pengguna.

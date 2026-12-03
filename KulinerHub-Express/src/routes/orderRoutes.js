@@ -9,7 +9,8 @@ const {
   createOrder,
   getMyOrders,
   getSellerOrders,
-  updateOrderStatus
+  updateOrderStatus,
+  updatePaymentStatus
 } = require('../controllers/orderController');
 
 router.use(authMiddleware);
@@ -21,6 +22,11 @@ router.patch(
   '/:id/status',
   roleMiddleware('penjual'),
   updateOrderStatus
+);
+router.patch(
+  '/:id/payment',
+  roleMiddleware('penjual'),
+  updatePaymentStatus
 );
 
 module.exports = router;

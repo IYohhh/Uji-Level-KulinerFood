@@ -31,7 +31,7 @@ class _KulinerHubAppState extends State<KulinerHubApp> {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFFE64A0A);
+    const seed = Color(0xFFE76F51);
     return MaterialApp(
       title: 'KulinerFood',
       debugShowCheckedModeBanner: false,
@@ -39,13 +39,38 @@ class _KulinerHubAppState extends State<KulinerHubApp> {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
           seedColor: seed,
-          surface: const Color(0xFFFFFBF6),
+          surface: const Color(0xFFFFF8F0),
         ),
-        scaffoldBackgroundColor: const Color(0xFFFFFBF6),
+        scaffoldBackgroundColor: const Color(0xFFFFF8F0),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFFFFFBF6),
+          backgroundColor: Color(0xFFFFF8F0),
           surfaceTintColor: Colors.transparent,
           centerTitle: false,
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          height: 72,
+          backgroundColor: const Color(0xFFFFF8F0),
+          elevation: 0,
+          indicatorColor: const Color(0xFFFFE2CF),
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            return TextStyle(
+              color: states.contains(WidgetState.selected)
+                  ? const Color(0xFFC44D2C)
+                  : const Color(0xFF8B5E3C),
+              fontSize: 12,
+              fontWeight: states.contains(WidgetState.selected)
+                  ? FontWeight.w800
+                  : FontWeight.w600,
+            );
+          }),
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            return IconThemeData(
+              color: states.contains(WidgetState.selected)
+                  ? const Color(0xFFC44D2C)
+                  : const Color(0xFF8B5E3C),
+              size: 24,
+            );
+          }),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,

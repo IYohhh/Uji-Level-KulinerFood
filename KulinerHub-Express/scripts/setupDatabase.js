@@ -22,19 +22,33 @@ async function setup() {
     await db.query(statement);
   }
 
+  const [addressColumns] = await db.query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = 'users'
+       AND COLUMN_NAME = 'alamat'`
+  );
+  if (addressColumns.length === 0) {
+    await db.query('ALTER TABLE users ADD COLUMN alamat VARCHAR(255) NULL');
+  }
+
   const passwordHash = await bcrypt.hash('123456', 10);
   const users = [
-    ['Rio', 'rio12@gmail.com', passwordHash, 'penjual'],
-    ['Dodo', 'dodo@gmail.com', passwordHash, 'pembeli'],
-    ['Siti', 'siti@gmail.com', passwordHash, 'penjual'],
+    ['Rio', 'rio12@gmail.com', passwordHash, 'penjual', null],
+    ['Dodo', 'dodo@gmail.com', passwordHash, 'pembeli', 'Depok, Jawa Barat'],
+    ['Siti', 'siti@gmail.com', passwordHash, 'penjual', null],
   ];
 
   for (const user of users) {
     await insertIgnore(
-      'INSERT IGNORE INTO users (nama, email, password, role) VALUES (?, ?, ?, ?)',
+      'INSERT IGNORE INTO users (nama, email, password, role, alamat) VALUES (?, ?, ?, ?, ?)',
       user
     );
   }
+
+  await db.query(
+    "UPDATE users SET alamat = 'Depok, Jawa Barat' WHERE role = 'pembeli'"
+  );
 
   const categories = [
     ['Dessert', 'Berbagai macam makanan penutup'],

@@ -1,6 +1,10 @@
 
 const db = require('../config/database');
 const { success, error } = require('../utils/response');
+const {
+  saveProductImage,
+  ProductImageStorageError
+} = require('../utils/productImageStorage');
 
 const getProducts = async (req, res) => {
   try {
@@ -68,9 +72,7 @@ const createProduct = async (req, res) => {
       return error(res, 'Buat toko terlebih dahulu.', 400);
     }
 
-    const foto_produk = req.file
-      ? `/uploads/products/${req.file.filename}`
-      : null;
+    const foto_produk = req.file ? await saveProductImage(req.file) : null;
 
     const [result] = await db.query(
       `INSERT INTO products
@@ -96,6 +98,9 @@ const createProduct = async (req, res) => {
     }, 201);
   } catch (err) {
     console.error(err);
+    if (err instanceof ProductImageStorageError) {
+      return error(res, err.message, 503);
+    }
     return error(res, 'Gagal menambahkan produk.');
   }
 };
@@ -130,7 +135,7 @@ const updateProduct = async (req, res) => {
 
     const old = products[0];
     const foto_produk = req.file
-      ? `/uploads/products/${req.file.filename}`
+      ? await saveProductImage(req.file)
       : old.foto_produk;
 
     await db.query(
@@ -152,6 +157,9 @@ const updateProduct = async (req, res) => {
     return success(res, 'Produk berhasil diperbarui.');
   } catch (err) {
     console.error(err);
+    if (err instanceof ProductImageStorageError) {
+      return error(res, err.message, 503);
+    }
     return error(res, 'Gagal memperbarui produk.');
   }
 };
@@ -183,8 +191,8 @@ const deleteProduct = async (req, res) => {
 
 module.exports = {
   getProducts,
-  getProductById,
+  getProductById, 
   createProduct,
   updateProduct,
   deleteProduct
-};
+};0
