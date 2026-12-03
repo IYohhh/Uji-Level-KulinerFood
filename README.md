@@ -1,6 +1,6 @@
-# KulinerHub Backend
+# KulinerFood Backend
 
-REST API KulinerHub menggunakan Node.js, Express, dan MySQL. Flutter client
+REST API KulinerFood menggunakan Node.js, Express, dan MySQL. Flutter client
 berada di folder [`../mobile`](../mobile/README.md).
 
 ## Menjalankan API
