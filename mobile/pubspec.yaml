@@ -22,5 +22,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/kulinerfood-logo.png
+    - assets/kulinerfood-icon.png
     - assets/menu/
     - assets/profiles/
