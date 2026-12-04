@@ -23,8 +23,8 @@ class ApiClient {
   static const _userKey = 'kulinerhub_user';
   static const _baseUrlKey = 'kulinerhub_api_base_url';
 
-  static const _defaultBaseUrl =
-      'https://uji-level-kuliner-food.vercel.app/api';
+ static const _defaultBaseUrl =
+    'https://uji-level-kulinerfood-mobile-henna.vercel.app/api';
 
   late SharedPreferences _preferences;
   String? _token;
