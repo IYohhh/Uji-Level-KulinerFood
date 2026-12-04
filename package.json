@@ -1,4 +1,3 @@
-
 {
   "name": "kulinerhub-express",
   "version": "1.0.0",
@@ -10,6 +9,8 @@
     "db:setup": "node scripts/setupDatabase.js"
   },
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "@vercel/node": "^36.0.0",
     "bcrypt": "^5.1.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
